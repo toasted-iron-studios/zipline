@@ -9,7 +9,7 @@ import { log } from '@/lib/logger';
 import { guess } from '@/lib/mimes';
 import { randomCharacters } from '@/lib/random';
 import { UploadHeaders, UploadOptions, parseHeaders } from '@/lib/uploader/parseHeaders';
-import { validateUploadTags } from '@/lib/uploader/validateTags';
+import { uploadTags, validateUploadTags } from '@/lib/uploader/validateTags';
 import { Prisma } from '@/prisma/client';
 import { userMiddleware } from '@/server/middleware/user';
 import typedPlugin from '@/server/typedPlugin';
@@ -82,6 +82,8 @@ export default typedPlugin(
 
         if (!options.partial) throw new ApiError(1004);
         if (!options.partial.range || options.partial.range.length !== 3) throw new ApiError(1002);
+        if (options.replace)
+          throw new ApiError(1009, 'x-zipline-replace works only for files under the chunk size');
 
         let folder = null;
         if (options.folder) {
@@ -158,8 +160,11 @@ export default typedPlugin(
 
         if (options.partial.lastchunk) {
           let tags;
+          let hiddenTagged = false;
           try {
-            tags = await validateUploadTags(cache.options.tags, req.user?.id);
+            const resolved = await uploadTags(cache.options.tags, cache.options.tagNames, req.user?.id);
+            tags = resolved.tags;
+            hiddenTagged = resolved.hidden;
           } catch (error) {
             await deletePartial(options.partial.identifier);
             throw error;
@@ -285,7 +290,8 @@ export default typedPlugin(
                 config.features.videoCompression.instantaneous &&
                 msg.file?.type?.startsWith('video/');
 
-              if (willCompress) {
+              const quietUpload = options.quiet || cache.options.quiet || hiddenTagged;
+              if (willCompress && !quietUpload) {
                 deferUpload(msg.fileId, {
                   config,
                   user: msg.user,
@@ -301,7 +307,10 @@ export default typedPlugin(
                   // fall back to immediate fire.
                   await fireDeferred(msg.fileId);
                 }
-              } else {
+              } else if (willCompress) {
+                const workers = server.tasks.workersBy('videoCompress');
+                if (workers.length) runVideoCompressWorkers(workers, [msg.fileId]);
+              } else if (!quietUpload) {
                 await onUpload(config, {
                   user: msg.user,
                   file: msg.file,

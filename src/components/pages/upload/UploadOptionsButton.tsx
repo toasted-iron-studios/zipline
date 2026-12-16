@@ -440,6 +440,22 @@ export default function UploadOptionsButton({ folder, numFiles }: { folder?: str
             checked={options.addOriginalName ?? false}
             onChange={(event) => setOption('addOriginalName', event.currentTarget.checked ?? false)}
           />
+
+          <Switch
+            label={
+              <>
+                Skip Discord Post{' '}
+                {options.quiet ? (
+                  <Badge variant='outline' size='xs'>
+                    saved
+                  </Badge>
+                ) : null}
+              </>
+            }
+            description='Upload without sending the Discord (or HTTP) webhook, so nobody gets a notification. Useful for work-in-progress media.'
+            checked={options.quiet ?? false}
+            onChange={(event) => setOption('quiet', event.currentTarget.checked ?? false)}
+          />
         </Stack>
 
         <Group justify='right' my='sm' gap='sm'>

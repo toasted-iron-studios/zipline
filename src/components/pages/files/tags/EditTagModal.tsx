@@ -2,7 +2,7 @@ import { Response } from '@/lib/api/response';
 import { Tag } from '@/lib/db/models/tag';
 import { fetchApi } from '@/lib/fetchApi';
 import { colorHash } from '@/lib/theme/color';
-import { ActionIcon, Button, ColorInput, Modal, Stack, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, ColorInput, Modal, Stack, Switch, TextInput, Tooltip } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { showNotification } from '@mantine/notifications';
 import { IconTag, IconTagOff, IconTextRecognition } from '@tabler/icons-react';
@@ -21,10 +21,12 @@ export default function EditTagModal({
   const form = useForm<{
     name: string;
     color: string;
+    hidden: boolean;
   }>({
     initialValues: {
       name: tag?.name || '',
       color: tag?.color || '',
+      hidden: tag?.hidden ?? false,
     },
     validate: {
       name: (value) => (value.length < 1 ? 'Name is required' : null),
@@ -44,6 +46,7 @@ export default function EditTagModal({
       {
         ...(values.name !== tag!.name && { name: values.name }),
         ...(color !== tag!.color && { color }),
+        ...(values.hidden !== tag!.hidden && { hidden: values.hidden }),
       },
     );
 
@@ -72,6 +75,7 @@ export default function EditTagModal({
     if (tag) {
       form.setFieldValue('name', tag.name);
       form.setFieldValue('color', tag.color);
+      form.setFieldValue('hidden', tag.hidden);
       form.resetDirty();
     }
   }, [tag]);
@@ -97,6 +101,12 @@ export default function EditTagModal({
             }
             popoverProps={{ zIndex: 3001 }}
             {...form.getInputProps('color')}
+          />
+
+          <Switch
+            label='Hide from file lists'
+            description='Files with this tag stay out of the dashboard and file lists and never post to Discord. Pick the tag to see them.'
+            {...form.getInputProps('hidden', { type: 'checkbox' })}
           />
 
           <Button type='submit' variant='outline' radius='sm' disabled={!form.isDirty}>

@@ -81,6 +81,7 @@ export async function getFilename(
   originalName: string,
   extension: string,
   override?: string,
+  allowExisting = false,
 ): Promise<{ error: string } | { fileName: string }> {
   try {
     let fileName = override ? sanitizeFilename(override) : formatFileName(format, originalName);
@@ -90,13 +91,13 @@ export async function getFilename(
     let fullFileName = `${fileName}${extension}`;
     let existing = await prisma.file.findFirst({ where: { name: fullFileName } });
 
-    if (existing && (override || format === 'name')) {
+    if (existing && (override || format === 'name') && !allowExisting) {
       return { error: 'file with the same name already exists' };
     }
 
     let dateIncrement = 1;
 
-    while (existing && (format === 'random' || format === 'date')) {
+    while (existing && !allowExisting && (format === 'random' || format === 'date')) {
       fileName = formatFileName(format, originalName, dateIncrement++);
       if (!fileName) return { error: 'invalid file name' };
 

@@ -191,6 +191,7 @@ export default typedPlugin(
               ...(folderId && {
                 folderId,
               }),
+              ...(searchField !== 'tags' && { tags: { none: { hidden: true } } }),
             },
             select: fileListSelect,
             orderBy: {
@@ -243,6 +244,7 @@ export default typedPlugin(
           ...(folderId && {
             folderId,
           }),
+          tags: { none: { hidden: true } },
         };
 
         const count = await prisma.file.count({

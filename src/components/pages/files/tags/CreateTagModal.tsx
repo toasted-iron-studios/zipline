@@ -2,7 +2,7 @@ import { Response } from '@/lib/api/response';
 import { Tag } from '@/lib/db/models/tag';
 import { fetchApi } from '@/lib/fetchApi';
 import { colorHash } from '@/lib/theme/color';
-import { ActionIcon, Button, ColorInput, Modal, Stack, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, ColorInput, Modal, Stack, Switch, TextInput, Tooltip } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { showNotification } from '@mantine/notifications';
 import { IconTag, IconTagOff, IconTextRecognition } from '@tabler/icons-react';
@@ -12,10 +12,12 @@ export default function CreateTagModal({ open, onClose }: { open: boolean; onClo
   const form = useForm<{
     name: string;
     color: string;
+    hidden: boolean;
   }>({
     initialValues: {
       name: '',
       color: '',
+      hidden: false,
     },
     validate: {
       name: (value) => (value.length < 1 ? 'Name is required' : null),
@@ -35,6 +37,7 @@ export default function CreateTagModal({ open, onClose }: { open: boolean; onClo
       {
         name: values.name,
         color,
+        hidden: values.hidden,
       },
     );
 
@@ -80,6 +83,12 @@ export default function CreateTagModal({ open, onClose }: { open: boolean; onClo
             }
             popoverProps={{ zIndex: 3001 }}
             {...form.getInputProps('color')}
+          />
+
+          <Switch
+            label='Hide from file lists'
+            description='Files with this tag stay out of the dashboard and file lists and never post to Discord. Pick the tag to see them.'
+            {...form.getInputProps('hidden', { type: 'checkbox' })}
           />
 
           <Button type='submit' variant='outline' radius='sm'>

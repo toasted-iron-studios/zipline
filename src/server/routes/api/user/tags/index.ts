@@ -42,6 +42,7 @@ export default typedPlugin(
           body: z.object({
             name: zStringTrimmed,
             color: z.string().regex(/^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$/),
+            hidden: z.boolean().optional(),
           }),
           response: {
             200: tagSchema,
@@ -52,7 +53,7 @@ export default typedPlugin(
         ...secondlyRatelimit(1),
       },
       async (req, res) => {
-        const { name, color } = req.body;
+        const { name, color, hidden } = req.body;
 
         const existingTag = await prisma.tag.findFirst({
           where: {
@@ -66,6 +67,7 @@ export default typedPlugin(
           data: {
             name,
             color,
+            hidden: hidden ?? false,
             userId: req.user.id,
           },
           select: tagSelect,

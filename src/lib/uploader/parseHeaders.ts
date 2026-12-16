@@ -52,6 +52,9 @@ export type UploadHeaders = {
   'x-zipline-password'?: string;
   'x-zipline-max-views'?: string;
   'x-zipline-no-json'?: StringBoolean;
+  'x-zipline-quiet'?: StringBoolean;
+  'x-zipline-replace'?: StringBoolean;
+  'x-zipline-tag-names'?: string;
   'x-zipline-original-name'?: StringBoolean;
 
   'x-zipline-folder'?: string;
@@ -77,6 +80,9 @@ export type UploadOptions = {
   password?: string;
   maxViews?: number;
   noJson?: boolean;
+  quiet?: boolean;
+  replace?: boolean;
+  tagNames?: string[];
   addOriginalName?: boolean;
 
   imageCompression?: {
@@ -242,6 +248,29 @@ export function parseHeaders(headers: UploadHeaders, fileConfig: Config['files']
 
   const noJson = headers['x-zipline-no-json'];
   if (noJson) response.noJson = noJson === 'true';
+
+  const quiet = headers['x-zipline-quiet'];
+  if (quiet) response.quiet = quiet === 'true';
+
+  const replace = headers['x-zipline-replace'];
+  if (replace) response.replace = replace === 'true';
+
+  const tagNames = headers['x-zipline-tag-names'];
+  if (tagNames) {
+    const names = [
+      ...new Set(
+        decodeURIComponent(tagNames)
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (!names.length) throwHeaderError('x-zipline-tag-names', 'No tag names provided');
+    if (names.some((name) => name.length > 64))
+      throwHeaderError('x-zipline-tag-names', 'Tag names are at most 64 characters');
+
+    response.tagNames = names;
+  }
 
   const addOriginalName = headers['x-zipline-original-name'];
   if (addOriginalName) response.addOriginalName = addOriginalName === 'true';

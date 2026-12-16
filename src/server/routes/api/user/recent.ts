@@ -31,6 +31,7 @@ export default typedPlugin(
           await prisma.file.findMany({
             where: {
               userId: req.user.id,
+              tags: { none: { hidden: true } },
             },
             select: {
               ...fileSelect,

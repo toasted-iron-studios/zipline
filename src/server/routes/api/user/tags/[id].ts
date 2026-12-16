@@ -94,6 +94,7 @@ export default typedPlugin(
               .string()
               .regex(/^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})$/)
               .optional(),
+            hidden: z.boolean().optional(),
           }),
           response: {
             200: tagSchema,
@@ -104,7 +105,7 @@ export default typedPlugin(
       },
       async (req, res) => {
         const { id } = req.params;
-        const { name, color } = req.body;
+        const { name, color, hidden } = req.body;
 
         const existingTag = await prisma.tag.findFirst({
           where: {
@@ -131,6 +132,7 @@ export default typedPlugin(
           data: {
             ...(name && { name }),
             ...(color && { color }),
+            ...(hidden !== undefined && { hidden }),
           },
           select: tagSelect,
         });

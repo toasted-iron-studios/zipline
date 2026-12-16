@@ -6,6 +6,7 @@ export const tagSelect = {
   updatedAt: true,
   name: true,
   color: true,
+  hidden: true,
   userId: true,
   files: {
     select: {
@@ -20,6 +21,7 @@ export const tagSelectNoFiles = {
   updatedAt: true,
   name: true,
   color: true,
+  hidden: true,
   userId: true,
 };
 
@@ -29,6 +31,7 @@ export const tagSchema = z.object({
   updatedAt: z.date(),
   name: z.string(),
   color: z.string(),
+  hidden: z.boolean(),
   userId: z.string().nullable(),
   files: z
     .array(

@@ -128,14 +128,18 @@ export const rawFileHandler = async (
     viewsCache.set(key, now);
 
     try {
-      await prisma.file.update({
-        where: { id: file.id },
-        data: { views: { increment: 1 } },
-      });
+      await prisma.$executeRaw`UPDATE "File" SET "views" = "views" + 1 WHERE "id" = ${file.id}`;
     } catch (e) {
       logger.error('failed to increment view counter', { id: file.id }).error(e as Error);
     }
   };
+
+  const changedAt = useCompressed ? file.compressed!.updatedAt : file.updatedAt;
+  const etag = `"${file.id}-${changedAt.getTime()}${useCompressed ? '-c' : ''}"`;
+  const freshness = { 'Cache-Control': 'no-cache', ETag: etag, 'Last-Modified': changedAt.toUTCString() };
+  if (!req.headers.range && req.headers['if-none-match'] === etag) {
+    return res.headers(freshness).status(304).send();
+  }
 
   const fileType = servedType || 'application/octet-stream';
   const contentType = fileType.startsWith('text/') ? `${fileType}; charset=utf-8` : fileType;
@@ -170,6 +174,7 @@ export const rawFileHandler = async (
     return res
       .type(contentType)
       .headers({
+        ...freshness,
         'Content-Range': `bytes ${start}-${end}/${size}`,
         'Accept-Ranges': 'bytes',
         'Content-Length': end - start + 1,
@@ -191,6 +196,7 @@ export const rawFileHandler = async (
   return res
     .type(contentType)
     .headers({
+      ...freshness,
       'Content-Length': size,
       'Accept-Ranges': 'bytes',
       ...(file?.originalName

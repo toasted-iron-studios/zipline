@@ -13,7 +13,7 @@ import { log } from '@/lib/logger';
 import { runThumbnailWorkers } from '@/lib/tasks/run/thumbnails';
 import { runVideoCompressWorkers } from '@/lib/tasks/run/videoCompress';
 import { parseHeaders, UploadHeaders } from '@/lib/uploader/parseHeaders';
-import { validateUploadTags } from '@/lib/uploader/validateTags';
+import { uploadTags } from '@/lib/uploader/validateTags';
 import { onUpload } from '@/lib/webhooks';
 import { defer as deferUpload } from '@/lib/webhooks/deferred';
 import { Prisma } from '@/prisma/client';
@@ -21,6 +21,7 @@ import { userMiddleware } from '@/server/middleware/user';
 import typedPlugin from '@/server/typedPlugin';
 import { SavedMultipartFile } from '@fastify/multipart';
 import { stat } from 'fs/promises';
+import { extname } from 'path';
 import { z } from 'zod';
 
 export type ApiUploadResponse = {
@@ -102,7 +103,18 @@ export default typedPlugin(
           if (!req.user && !folder.allowUploads) throw new ApiError(3002);
         }
 
-        const tags = await validateUploadTags(options.tags, req.user?.id);
+        const { tags, hidden: hiddenTagged } = await uploadTags(options.tags, options.tagNames, req.user?.id);
+        const quietUpload = options.quiet || hiddenTagged;
+
+        if (
+          options.replace &&
+          !options.overrides?.filename &&
+          (options.format || config.files.defaultFormat) !== 'name'
+        )
+          throw new ApiError(
+            1009,
+            'x-zipline-replace needs a fixed name: send x-zipline-filename or x-zipline-format: name',
+          );
 
         let files: SavedMultipartFile[] = [];
         try {
@@ -154,7 +166,13 @@ export default typedPlugin(
 
           // determine filename
           const format = options.format || config.files.defaultFormat;
-          const nameResult = await getFilename(format, file.filename, extension, options.overrides?.filename);
+          const nameResult = await getFilename(
+            format,
+            file.filename,
+            extension,
+            options.overrides?.filename,
+            options.replace,
+          );
           if ('error' in nameResult) throw new ApiError(1009, `file[${i}]: ${nameResult.error}`);
 
           const { fileName } = nameResult;
@@ -231,10 +249,52 @@ export default typedPlugin(
 
           data.deletesAt = options.deletesAt && options.deletesAt !== 'never' ? options.deletesAt : null;
 
-          const fileUpload = await prisma.file.create({
-            data,
-            select: fileSelect,
-          });
+          const replacing = options.replace
+            ? await prisma.file.findFirst({ where: { name: data.name as string } })
+            : null;
+
+          if (
+            replacing &&
+            replacing.userId !== req.user?.id &&
+            req.user?.role !== 'ADMIN' &&
+            req.user?.role !== 'SUPERADMIN'
+          )
+            throw new ApiError(1009, `file[${i}]: ${replacing.name} belongs to another user`);
+
+          let fileUpload;
+          if (replacing) {
+            const historyName = `.history.${replacing.id}.${Date.now()}${extname(replacing.name)}`;
+            await datasource.rename(replacing.name, historyName);
+
+            const compressedRow = await prisma.compressedFile.findUnique({ where: { fileId: replacing.id } });
+            if (compressedRow) {
+              await datasource.delete(compressedRow.path).catch(() => {});
+              await prisma.compressedFile.delete({ where: { id: compressedRow.id } }).catch(() => {});
+            }
+
+            const thumbnailRow = await prisma.thumbnail.findUnique({ where: { fileId: replacing.id } });
+            if (thumbnailRow) {
+              await datasource.delete(thumbnailRow.path).catch(() => {});
+              await prisma.thumbnail.delete({ where: { id: thumbnailRow.id } }).catch(() => {});
+            }
+
+            fileUpload = await prisma.file.update({
+              where: { id: replacing.id },
+              data: {
+                size: data.size,
+                type: data.type,
+                ...(tags.length && { tags: { connect: tags } }),
+              },
+              select: fileSelect,
+            });
+
+            logger.info(`${req.user?.username} replaced ${fileUpload.name}`, { previous: historyName });
+          } else {
+            fileUpload = await prisma.file.create({
+              data,
+              select: fileSelect,
+            });
+          }
 
           await datasource.put(fileUpload.name, compressed?.buffer ?? file.filepath, {
             mimetype: fileUpload.type,
@@ -273,7 +333,11 @@ export default typedPlugin(
             config.features.videoCompression.instantaneous &&
             fileUpload.type?.startsWith('video/');
 
-          if (willCompress) {
+          if (quietUpload || replacing) {
+            logger.debug('skipping upload webhooks (quiet, hidden tag or replace)', {
+              file: fileUpload.name,
+            });
+          } else if (willCompress) {
             deferUpload(fileUpload.id, {
               config,
               user: uploadUser as any,
