@@ -62,6 +62,7 @@ function compress(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const cmd = ffmpeg(input)
+      .renice(19)
       .videoCodec(opts.codec)
       .audioCodec('aac')
       .audioBitrate(`${opts.audioBitrateKbps}k`)
@@ -232,6 +233,37 @@ async function generate(config: Config, datasource: Datasource, ids: string[]) {
   }
 }
 
+const queued: string[] = [];
+const known = new Set<string>();
+let draining = false;
+
+async function drain(config: Config, datasource: Datasource) {
+  if (draining) return;
+  draining = true;
+  try {
+    while (queued.length) {
+      const id = queued.shift()!;
+      try {
+        await generate(config, datasource, [id]);
+      } finally {
+        known.delete(id);
+      }
+    }
+  } finally {
+    draining = false;
+  }
+}
+
+function enqueue(config: Config, datasource: Datasource, ids: string[]) {
+  for (const id of ids) {
+    if (known.has(id)) continue;
+    known.add(id);
+    queued.push(id);
+  }
+  logger.debug('queued compression', { added: ids.length, waiting: queued.length });
+  void drain(config, datasource);
+}
+
 async function main() {
   getDatasource(config);
   const datasource = global.__datasource__;
@@ -242,13 +274,7 @@ async function main() {
     switch (type) {
       case 0:
         logger.debug('received compression request', { ids: data });
-        try {
-          await generate(config, datasource, data!);
-        } catch (err) {
-          logger.error('compression batch failed', {
-            err: err instanceof Error ? err.message : String(err),
-          });
-        }
+        enqueue(config, datasource, data!);
         break;
       case 1:
         logger.debug('received kill request');
